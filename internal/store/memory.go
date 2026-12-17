@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -9,17 +10,7 @@ import (
 	"github.com/tuth/backend/internal/utils"
 )
 
-type User struct {
-	ID           string
-	Username     string
-	Email        string
-	PasswordHash string
-	Role         string
-	CreatedAt    time.Time
-}
-
-// MemoryStore is an in-memory user repository for development. Swap it for a
-// database-backed implementation when persistence is needed.
+// MemoryStore is an in-memory user repository for tests and local experiments.
 type MemoryStore struct {
 	mu         sync.RWMutex
 	users      map[string]*User
@@ -35,7 +26,7 @@ func NewMemoryStore() *MemoryStore {
 	}
 }
 
-func (s *MemoryStore) CreateUser(user *User) error {
+func (s *MemoryStore) CreateUser(_ context.Context, user *User) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -68,29 +59,40 @@ func (s *MemoryStore) CreateUser(user *User) error {
 	return nil
 }
 
-func (s *MemoryStore) FindByEmail(email string) (*User, bool) {
+func (s *MemoryStore) FindByEmail(_ context.Context, email string) (*User, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	id, ok := s.byEmail[strings.ToLower(strings.TrimSpace(email))]
 	if !ok {
-		return nil, false
+		return nil, ErrNotFound
 	}
 	return s.cloneByID(id)
 }
 
-func (s *MemoryStore) FindByID(id string) (*User, bool) {
+func (s *MemoryStore) FindByUsername(_ context.Context, username string) (*User, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.byUsername[strings.ToLower(strings.TrimSpace(username))]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return s.cloneByID(id)
+}
+
+func (s *MemoryStore) FindByID(_ context.Context, id string) (*User, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	return s.cloneByID(id)
 }
 
-func (s *MemoryStore) cloneByID(id string) (*User, bool) {
+func (s *MemoryStore) cloneByID(id string) (*User, error) {
 	u, ok := s.users[id]
 	if !ok {
-		return nil, false
+		return nil, ErrNotFound
 	}
 	clone := *u
-	return &clone, true
+	return &clone, nil
 }

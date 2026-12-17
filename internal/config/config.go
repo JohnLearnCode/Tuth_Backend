@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +16,11 @@ type Config struct {
 	App       AppConfig
 	Server    ServerConfig
 	Security  SecurityConfig
+	Database  DatabaseConfig
+	Signaling SignalingConfig
+	Redis     RedisConfig
+	NATS      NATSConfig
+	TURN      TURNConfig
 	CORS      CORSConfig
 	RateLimit RateLimitConfig
 }
@@ -44,6 +50,34 @@ type SecurityConfig struct {
 	BcryptCost      int
 }
 
+type DatabaseConfig struct {
+	URL            string
+	ConnectTimeout time.Duration
+}
+
+type SignalingConfig struct {
+	Addr      string
+	NodeID    string
+	TicketTTL time.Duration
+}
+
+type RedisConfig struct {
+	URL string
+}
+
+type NATSConfig struct {
+	URL string
+}
+
+type TURNConfig struct {
+	Enabled        bool
+	URLs           []string
+	Secret         string
+	Realm          string
+	CredentialTTL  time.Duration
+	QuotaPerDevice int
+}
+
 type CORSConfig struct {
 	AllowedOrigins   []string
 	AllowedMethods   []string
@@ -60,7 +94,7 @@ type RateLimitConfig struct {
 }
 
 func Load() (*Config, error) {
-	_ = godotenv.Load()
+	_ = godotenv.Load(".env.local", ".env")
 
 	l := &envLoader{}
 
@@ -86,6 +120,29 @@ func Load() (*Config, error) {
 			AccessTokenTTL:  l.Duration("JWT_ACCESS_TTL", 15*time.Minute),
 			RefreshTokenTTL: l.Duration("JWT_REFRESH_TTL", 7*24*time.Hour),
 			BcryptCost:      l.Int("BCRYPT_COST", 12),
+		},
+		Database: DatabaseConfig{
+			URL:            l.String("DATABASE_URL", ""),
+			ConnectTimeout: l.Duration("DATABASE_CONNECT_TIMEOUT", 10*time.Second),
+		},
+		Signaling: SignalingConfig{
+			Addr:      l.String("SIGNALING_ADDR", "0.0.0.0:8090"),
+			NodeID:    l.String("SIGNALING_NODE_ID", ""),
+			TicketTTL: l.Duration("SIGNALING_TICKET_TTL", 2*time.Minute),
+		},
+		Redis: RedisConfig{
+			URL: l.String("REDIS_URL", "redis://localhost:6379/0"),
+		},
+		NATS: NATSConfig{
+			URL: l.String("NATS_URL", "nats://localhost:4222"),
+		},
+		TURN: TURNConfig{
+			Enabled:        l.Bool("TURN_ENABLED", false),
+			URLs:           l.CSV("TURN_URLS", nil),
+			Secret:         l.String("TURN_SECRET", ""),
+			Realm:          l.String("TURN_REALM", "tuth"),
+			CredentialTTL:  l.Duration("TURN_TTL", 10*time.Minute),
+			QuotaPerDevice: l.Int("TURN_QUOTA_PER_DEVICE", 10),
 		},
 		CORS: CORSConfig{
 			AllowedOrigins:   l.CSV("CORS_ALLOWED_ORIGINS", []string{"http://localhost:3000"}),
@@ -159,6 +216,48 @@ func (c *Config) validate() []string {
 		problems = append(problems, "BCRYPT_COST must be between 4 and 31")
 	}
 
+	if c.Database.URL == "" {
+		problems = append(problems, "DATABASE_URL is required")
+	}
+	if c.Database.ConnectTimeout <= 0 {
+		problems = append(problems, "DATABASE_CONNECT_TIMEOUT must be positive")
+	}
+
+	if c.Signaling.Addr == "" {
+		problems = append(problems, "SIGNALING_ADDR must not be empty")
+	}
+	if c.Signaling.TicketTTL <= 0 {
+		problems = append(problems, "SIGNALING_TICKET_TTL must be positive")
+	}
+	if c.Redis.URL == "" || !validURL(c.Redis.URL, "redis", "rediss", "unix") {
+		problems = append(problems, "REDIS_URL must be a valid redis URL")
+	}
+	if c.NATS.URL == "" || !validURL(c.NATS.URL, "nats", "tls", "ws", "wss") {
+		problems = append(problems, "NATS_URL must be a valid nats URL")
+	}
+	if c.TURN.CredentialTTL <= 0 {
+		problems = append(problems, "TURN_TTL must be positive")
+	}
+	if c.TURN.QuotaPerDevice < 0 {
+		problems = append(problems, "TURN_QUOTA_PER_DEVICE must not be negative")
+	}
+	if c.TURN.Enabled {
+		if c.TURN.Secret == "" {
+			problems = append(problems, "TURN_SECRET is required when TURN_ENABLED is true")
+		}
+		if len(c.TURN.URLs) == 0 {
+			problems = append(problems, "TURN_URLS must not be empty when TURN_ENABLED is true")
+		}
+		for _, raw := range c.TURN.URLs {
+			if !validURL(raw, "turn", "turns") {
+				problems = append(problems, fmt.Sprintf("TURN_URLS contains an invalid url: %s", raw))
+			}
+		}
+		if c.TURN.Realm == "" {
+			problems = append(problems, "TURN_REALM must not be empty when TURN_ENABLED is true")
+		}
+	}
+
 	if len(c.CORS.AllowedOrigins) == 0 {
 		problems = append(problems, "CORS_ALLOWED_ORIGINS must not be empty")
 	}
@@ -190,6 +289,19 @@ func (c *Config) validate() []string {
 	}
 
 	return problems
+}
+
+func validURL(raw string, schemes ...string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" {
+		return false
+	}
+	for _, scheme := range schemes {
+		if strings.EqualFold(u.Scheme, scheme) {
+			return true
+		}
+	}
+	return false
 }
 
 type envLoader struct {

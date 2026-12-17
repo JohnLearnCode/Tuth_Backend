@@ -10,6 +10,10 @@ var allEnvKeys = []string{
 	"SERVER_HOST", "SERVER_PORT", "SERVER_READ_TIMEOUT", "SERVER_WRITE_TIMEOUT",
 	"SERVER_IDLE_TIMEOUT", "SERVER_SHUTDOWN_TIMEOUT", "SERVER_MAX_BODY_BYTES",
 	"JWT_SECRET", "JWT_ISSUER", "JWT_ACCESS_TTL", "JWT_REFRESH_TTL", "BCRYPT_COST",
+	"DATABASE_URL", "DATABASE_CONNECT_TIMEOUT",
+	"SIGNALING_ADDR", "SIGNALING_NODE_ID", "SIGNALING_TICKET_TTL",
+	"REDIS_URL", "NATS_URL",
+	"TURN_ENABLED", "TURN_URLS", "TURN_SECRET", "TURN_REALM", "TURN_TTL", "TURN_QUOTA_PER_DEVICE",
 	"CORS_ALLOWED_ORIGINS", "CORS_ALLOWED_METHODS", "CORS_ALLOWED_HEADERS",
 	"CORS_EXPOSED_HEADERS", "CORS_ALLOW_CREDENTIALS", "CORS_MAX_AGE",
 	"RATE_LIMIT_ENABLED", "RATE_LIMIT_RPS", "RATE_LIMIT_BURST",
@@ -22,6 +26,7 @@ func setupEnv(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("DATABASE_URL", "postgres://tuth:tuth@localhost:5432/tuth?sslmode=disable")
 }
 
 func TestLoadDefaults(t *testing.T) {
@@ -56,6 +61,33 @@ func TestLoadRequiresJWTSecret(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "JWT_SECRET") {
 		t.Fatalf("error = %q, want mention of JWT_SECRET", err)
+	}
+}
+
+func TestLoadRequiresDatabaseURL(t *testing.T) {
+	setupEnv(t)
+	t.Setenv("DATABASE_URL", "")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for missing DATABASE_URL")
+	}
+	if !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Fatalf("error = %q, want mention of DATABASE_URL", err)
+	}
+}
+
+func TestLoadRejectsTURNEnabledWithoutSecret(t *testing.T) {
+	setupEnv(t)
+	t.Setenv("TURN_ENABLED", "true")
+	t.Setenv("TURN_URLS", "turn:turn.example.com:3478")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for TURN_ENABLED without TURN_SECRET")
+	}
+	if !strings.Contains(err.Error(), "TURN_SECRET") {
+		t.Fatalf("error = %q, want mention of TURN_SECRET", err)
 	}
 }
 

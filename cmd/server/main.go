@@ -13,9 +13,9 @@ import (
 
 	"github.com/tuth/backend/internal/config"
 	"github.com/tuth/backend/internal/handler"
+	"github.com/tuth/backend/internal/identity"
 	"github.com/tuth/backend/internal/router"
 	"github.com/tuth/backend/internal/store"
-	"github.com/tuth/backend/internal/utils"
 )
 
 func main() {
@@ -34,13 +34,31 @@ func run() error {
 	logger := newLogger(cfg)
 	slog.SetDefault(logger)
 
-	tokens := utils.NewTokenManager(
+	tokens := identity.NewTokenManager(
 		cfg.Security.JWTSecret,
 		cfg.Security.JWTIssuer,
 		cfg.Security.AccessTokenTTL,
 		cfg.Security.RefreshTokenTTL,
 	)
-	h := handler.New(cfg, store.NewMemoryStore(), tokens)
+
+	dbCtx, cancelDB := context.WithTimeout(context.Background(), cfg.Database.ConnectTimeout)
+	st, err := store.NewPostgresStore(dbCtx, cfg.Database.URL)
+	cancelDB()
+	if err != nil {
+		return fmt.Errorf("connect database: %w", err)
+	}
+	defer st.Close()
+
+	stores := handler.Stores{
+		Users:         st,
+		Devices:       st,
+		Organizations: st,
+		Sessions:      st,
+		Relay:         st,
+		Friendships:   st,
+		Audit:         st,
+	}
+	h := handler.New(cfg, stores, tokens)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr(),

@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tuth-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_DB: "${POSTGRES_DB}"
+    ports:
+      - "${POSTGRES_HOST_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    container_name: tuth-redis
+    restart: unless-stopped
+    command: ["redis-server", "--port", "${REDIS_PORT}", "--appendonly", "no"]
+    ports:
+      - "${REDIS_HOST_PORT}:${REDIS_PORT}"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p ${REDIS_PORT} ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2-alpine
+    container_name: tuth-nats
+    restart: unless-stopped
+    command: ["-p", "${NATS_PORT}", "-m", "${NATS_MONITOR_PORT}"]
+    ports:
+      - "${NATS_HOST_PORT}:${NATS_PORT}"
+      - "${NATS_MONITOR_HOST_PORT}:${NATS_MONITOR_PORT}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${NATS_MONITOR_PORT}/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tuth-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    ports:
+      - "${API_HOST_PORT}:${SERVER_PORT}"
+
+volumes:
+  postgres_data:

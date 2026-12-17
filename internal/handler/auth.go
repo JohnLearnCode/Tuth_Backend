@@ -1,14 +1,15 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/tuth/backend/internal/apperror"
 	"github.com/tuth/backend/internal/httpx"
+	"github.com/tuth/backend/internal/identity"
 	"github.com/tuth/backend/internal/reqctx"
 	"github.com/tuth/backend/internal/store"
-	"github.com/tuth/backend/internal/utils"
 	"github.com/tuth/backend/internal/validate"
 )
 
@@ -36,8 +37,8 @@ type UserResponse struct {
 }
 
 type AuthResponse struct {
-	User   UserResponse     `json:"user"`
-	Tokens *utils.TokenPair `json:"tokens"`
+	User   UserResponse        `json:"user"`
+	Tokens *identity.TokenPair `json:"tokens"`
 }
 
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) error {
@@ -49,7 +50,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	hash, err := utils.HashPassword(req.Password, h.cfg.Security.BcryptCost)
+	hash, err := identity.HashPassword(req.Password, h.cfg.Security.BcryptCost)
 	if err != nil {
 		return apperror.Internal(err)
 	}
@@ -59,7 +60,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) error {
 		Email:        req.Email,
 		PasswordHash: hash,
 	}
-	if err := h.store.CreateUser(user); err != nil {
+	if err := h.users.CreateUser(r.Context(), user); err != nil {
 		return err
 	}
 
@@ -81,8 +82,14 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	user, ok := h.store.FindByEmail(req.Email)
-	if !ok || !utils.VerifyPassword(user.PasswordHash, req.Password) {
+	user, err := h.users.FindByEmail(r.Context(), req.Email)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return apperror.Unauthorized("invalid email or password")
+		}
+		return apperror.Internal(err)
+	}
+	if !identity.VerifyPassword(user.PasswordHash, req.Password) {
 		return apperror.Unauthorized("invalid email or password")
 	}
 
@@ -109,9 +116,12 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	user, ok := h.store.FindByID(claims.UserID)
-	if !ok {
-		return apperror.Unauthorized("user no longer exists")
+	user, err := h.users.FindByID(r.Context(), claims.UserID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return apperror.Unauthorized("user no longer exists")
+		}
+		return apperror.Internal(err)
 	}
 
 	pair, err := h.tokens.GeneratePair(user.ID, user.Username, user.Role)
@@ -129,9 +139,12 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) error {
 		return apperror.Unauthorized("authentication required")
 	}
 
-	user, ok := h.store.FindByID(authUser.ID)
-	if !ok {
-		return apperror.Unauthorized("user no longer exists")
+	user, err := h.users.FindByID(r.Context(), authUser.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return apperror.Unauthorized("user no longer exists")
+		}
+		return apperror.Internal(err)
 	}
 
 	httpx.OK(w, r, toUserResponse(user))

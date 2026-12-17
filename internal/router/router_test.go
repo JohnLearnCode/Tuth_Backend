@@ -13,8 +13,8 @@ import (
 
 	"github.com/tuth/backend/internal/config"
 	"github.com/tuth/backend/internal/handler"
+	"github.com/tuth/backend/internal/identity"
 	"github.com/tuth/backend/internal/store"
-	"github.com/tuth/backend/internal/utils"
 )
 
 type apiEnvelope struct {
@@ -85,13 +85,13 @@ func newTestServer(t *testing.T) http.Handler {
 	t.Helper()
 	cfg := testConfig()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	tokens := utils.NewTokenManager(
+	tokens := identity.NewTokenManager(
 		cfg.Security.JWTSecret,
 		cfg.Security.JWTIssuer,
 		cfg.Security.AccessTokenTTL,
 		cfg.Security.RefreshTokenTTL,
 	)
-	h := handler.New(cfg, store.NewMemoryStore(), tokens)
+	h := handler.New(cfg, handler.Stores{Users: store.NewMemoryStore()}, tokens)
 	return New(cfg, logger, tokens, h)
 }
 

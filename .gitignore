@@ -1,6 +1,7 @@
 .commandcode/
 bin/
 .env
+.env.local
 *.exe
 *.test
 *.out

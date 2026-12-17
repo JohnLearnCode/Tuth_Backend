@@ -1,4 +1,8 @@
 .dockerignore
 .env
+.env.local
+.commandcode/
 bin/
 .git/
+*.exe
+coverage.out

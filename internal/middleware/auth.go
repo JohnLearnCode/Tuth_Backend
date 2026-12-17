@@ -6,13 +6,13 @@ import (
 
 	"github.com/tuth/backend/internal/apperror"
 	"github.com/tuth/backend/internal/httpx"
+	"github.com/tuth/backend/internal/identity"
 	"github.com/tuth/backend/internal/reqctx"
-	"github.com/tuth/backend/internal/utils"
 )
 
 // RequireAuth rejects requests without a valid access token and stores the
 // authenticated user on the request context.
-func RequireAuth(tokens *utils.TokenManager) func(http.Handler) http.Handler {
+func RequireAuth(tokens *identity.TokenManager) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			claims, err := authenticate(r, tokens)
@@ -31,7 +31,7 @@ func RequireAuth(tokens *utils.TokenManager) func(http.Handler) http.Handler {
 	}
 }
 
-func authenticate(r *http.Request, tokens *utils.TokenManager) (*utils.Claims, error) {
+func authenticate(r *http.Request, tokens *identity.TokenManager) (*identity.Claims, error) {
 	header := r.Header.Get("Authorization")
 	if header == "" {
 		return nil, apperror.Unauthorized("missing authorization header")
